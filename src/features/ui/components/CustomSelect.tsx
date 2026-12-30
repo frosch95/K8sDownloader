@@ -5,7 +5,7 @@
  * rendering issues like uneven borders in the dropdown list.
  */
 
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 
 interface CustomSelectProps<T extends string> {
   value: T;
@@ -30,6 +30,7 @@ export function CustomSelect<T extends string>({
 }: CustomSelectProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
   const [filterQuery, setFilterQuery] = useState('');
+  const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
 
   // Derive selected option from props (controlled component pattern)
   const selectedOption = useMemo(
@@ -38,6 +39,7 @@ export function CustomSelect<T extends string>({
   );
   const dropdownRef = useRef<HTMLDivElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
+  const listboxRef = useRef<HTMLUListElement>(null);
 
   const sizeClasses = {
     sm: 'px-3 py-1.5 text-sm',
@@ -51,34 +53,97 @@ export function CustomSelect<T extends string>({
     return options.filter(opt => opt.label.toLowerCase().includes(query));
   }, [options, filterable, filterQuery]);
 
-  const closeDropdown = () => {
+  const closeDropdown = useCallback(() => {
     setIsOpen(false);
     setFilterQuery('');
-  };
+    setHighlightedIndex(-1);
+  }, []);
 
-  const handleSelect = (option: { value: T; label: string }) => {
+  const handleSelect = useCallback((option: { value: T; label: string }) => {
     onChange(option.value);
     closeDropdown();
-  };
+  }, [onChange, closeDropdown]);
 
-  const handleClickOutside = (event: MouseEvent) => {
+  const handleClickOutside = useCallback((event: MouseEvent) => {
     if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
       closeDropdown();
     }
-  };
+  }, [closeDropdown]);
 
   useEffect(() => {
     document.addEventListener('mousedown', handleClickOutside);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, []);
+  }, [handleClickOutside]);
 
   useEffect(() => {
     if (isOpen && filterable) {
       filterInputRef.current?.focus();
     }
   }, [isOpen, filterable]);
+
+  // Handle keyboard navigation
+  const handleKeyDown = useCallback((e: KeyboardEvent) => {
+    if (!isOpen) return;
+
+    switch (e.key) {
+      case 'ArrowDown':
+        e.preventDefault();
+        setHighlightedIndex(prev => {
+          const filtered = filteredOptions;
+          if (filtered.length === 0) return -1;
+          return prev < filtered.length - 1 ? prev + 1 : 0; // Wrap around
+        });
+        break;
+      case 'ArrowUp':
+        e.preventDefault();
+        setHighlightedIndex(prev => {
+          const filtered = filteredOptions;
+          if (filtered.length === 0) return -1;
+          return prev > 0 ? prev - 1 : filtered.length - 1; // Wrap around
+        });
+        break;
+      case 'Enter':
+        e.preventDefault();
+        if (highlightedIndex >= 0 && highlightedIndex < filteredOptions.length) {
+          const option = filteredOptions[highlightedIndex];
+          if (!option.disabled) {
+            onChange(option.value);
+            closeDropdown();
+          }
+        }
+        break;
+      case 'Escape':
+        e.preventDefault();
+        closeDropdown();
+        break;
+      case 'Home':
+        e.preventDefault();
+        setHighlightedIndex(0);
+        break;
+      case 'End':
+        e.preventDefault();
+        setHighlightedIndex(filteredOptions.length - 1);
+        break;
+    }
+  }, [isOpen, highlightedIndex, filteredOptions, onChange, closeDropdown]);
+
+  useEffect(() => {
+    if (isOpen) {
+      window.addEventListener('keydown', handleKeyDown);
+      return () => {
+        window.removeEventListener('keydown', handleKeyDown);
+      };
+    }
+  }, [isOpen, handleKeyDown]);
+
+  // Update highlighted index when filtered options change
+  useEffect(() => {
+    if (highlightedIndex >= filteredOptions.length) {
+      setHighlightedIndex(filteredOptions.length - 1);
+    }
+  }, [filteredOptions.length, highlightedIndex]);
 
   const selectedLabel = selectedOption ? selectedOption.label : options[0]?.label || '';
 
@@ -124,17 +189,25 @@ export function CustomSelect<T extends string>({
               />
             </div>
           )}
-          <ul className="max-h-60 overflow-y-auto" role="listbox">
+          <ul
+            ref={listboxRef}
+            className="max-h-60 overflow-y-auto"
+            role="listbox"
+            aria-activedescendant={highlightedIndex >= 0 && filteredOptions[highlightedIndex] ? `option-${highlightedIndex}` : undefined}
+          >
             {filteredOptions.length === 0 ? (
               <li className="px-3 py-2 text-sm text-k8s-muted">No matches</li>
             ) : (
-              filteredOptions.map((option) => (
+              filteredOptions.map((option, index) => (
                 <li
                   key={option.value}
+                  id={`option-${index}`}
                   className={`px-3 py-2 text-sm cursor-pointer transition-all
                              ${option.value === selectedOption?.value
                                ? 'bg-gradient-accent/10 text-k8s-link font-medium border-l-2 border-l-k8s-link'
-                               : 'hover:bg-k8s-border/20 hover:border-l-2 hover:border-l-k8s-link/30 text-k8s-text border-l-2 border-l-transparent'}
+                               : highlightedIndex === index
+                                 ? 'bg-gradient-accent/10 text-k8s-link font-medium border-l-2 border-l-k8s-link'
+                                 : 'hover:bg-k8s-border/20 hover:border-l-2 hover:border-l-k8s-link/30 text-k8s-text border-l-2 border-l-transparent'}
                              ${option.disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
                   onClick={() => !option.disabled && handleSelect(option)}
                   role="option"

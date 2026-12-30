@@ -1,6 +1,8 @@
 # Tasks
 
 ## Backlog
+- [ ] the selectors on the right should react on usage of the arrow up and down keys to navigate through the entries.
+- [ ] it should be possible to download multiple files in parallel and the UI should show the download indicator on all files that are currently downloading
 
 ## In Progress
 
